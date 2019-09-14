@@ -1,5 +1,3 @@
-# Basic guide
-
 ## Terminology
 * *Tag* is a markup construct that begins with `<` and ends with `>`. 
 
@@ -11,7 +9,7 @@
 * *Tag name* is a word between `<` and `>`.
 
 * *Element* is a document component which either begins with opening tag and ends with closing type or consists of singe empty-element tag. Element can contain both text and other elements.
-
+* *Child element* is an element inside other element.
 * *Element content* is everything placed between start-tag and end-tag of an element.
 
   Examples of elements:
@@ -103,12 +101,27 @@ implicit val journeyXmlDecoder: XmlDecoder[Journey] = XmlDecoder.fromElementDeco
 *XmlEncoder and XmlDecoder are only typeclasses which can be used from user's code*.
 
 ## Namespaces
-XML namespace can be described with `Namespace` typeclass:
+XML namespace can be defined and used this way:
 ```scala
+import ru.tinkoff.phobos.Namespace
+import ru.tinkoff.phobos.encoding._
+import ru.tinkoff.phobos.derivation._
+import ru.tinkoff.phobos.syntax._
+
 case object foo
-implicit val fooNamespace: 
+implicit val fooNamespace: Namespace[foo.type] = Namespace.mkInstance("example.com")
+
+case class Bar(@xmlns(foo) baz: Int)
+implicit val barElementEncoder: ElementEncoder[Bar] = deriveElementEncoder
+implicit val barXmlEncoder: XmlEncoder[Bar] = XmlEncoder.fromElementEncoderNs("bar", foo)
+
+println(XmlEncoder[Bar].encode(Bar(10)))
+// <?xml version='1.0' encoding='UTF-8'?>
+// <ans1:bar xmlns:ans1="example.com">
+//   <ans1:baz>10</ans1:baz>
+// </ans1:bar>
 ```
-WIP
-## Deriving codecs with annotations
+
+## Reducing boilerplate with annotations
 
 ## Custom typeclass instances
