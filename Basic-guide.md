@@ -123,5 +123,24 @@ println(XmlEncoder[Bar].encode(Bar(10)))
 ```
 
 ## Reducing boilerplate with annotations
-
-## Custom typeclass instances
+All annotations are contained in `ru.tinkoff.phobos.annotations` package.
+* `ElementCodec` derives `ElementEncoder` and `ElementDecoder` for case class:
+  ```scala
+  @ElementCodec
+  case class Foo()
+  ```
+* `XmlCodec` derives `ElementEncoder`, `ElementDecoder`, `XmlEncoder` and `XmlDecoder` for provided name:
+  ```scala
+  @XmlCodec("foo")
+  case class Foo()
+  ```
+* `XmlnsDef` provides `Namespace` instance for an object:
+  ```scala
+  @XmlnsDef("example.com")
+  case object xpl
+  ```
+* `XmlCodecNs` works like `XmlCodec`, but it also requires namespace:
+  ```scala
+  @XmlCodecNs("foo", xpl)
+  case class Foo()
+  ```
