@@ -1,32 +1,47 @@
-# Basic Guide
-Case class represents XML element. Case class parameters are contents of element. There are three types of parameters:
+Phobos is a data-binding library that allows to transform case classes or sealed traits to XML documents and vice-verca.
+
+A case class represents an XML element. Case class parameters correspond to contents of the element. There are three types of parameters:
 * parameters with `@attr` annotation are attributes;
-* ones with `@text` annotation are text;
+* parameter with `@text` annotation is the text inside the element (only one is allowed per case class);
 * parameters without these two annotations are children elements.
-Attributes' and children elements' labels are defined by parameter names.
 
-For every case class, that has to be encoded, `ElementEncoder` instance is required. This can be done with `deriveElementEncoder` macro. To encode XML document `XmlEncoder` is also needed for case class representing root element. `XmlEncoder` can be created from `ElementEncoder` with `XmlEncoder.fromElementEncoder` function by providing name for root element. Decoding works the same way.
+Attributes' and children elements' labels are defined by parameter names. Label of the element represented by the case class is provided externally, so that a case class could describe several elements with same structure, but different names.
 
-Scala classes below represent journey information, which can be encoded (and decoded) to XML. 
+Case class parameters are processed with several special macros. 
+
+For encoding some case class or sealed trait `A` to XML document `encoding.XmlEncoder[A]` (`ru.tinkoff.phobos.` prefix is omitted) instance is required. This instance is created with `derivation.semiauto.deriveXmlEncoder` macro. The macro takes single param - the name of the root element to encode. For case classes it traverses parameters and tries to infer implicit 
+ * `encoding.AttributeEncoder` for attributes (`@attr`), 
+ * `encoding.TextEncoder` for text (`@text`) and 
+ * `encoding.ElementEncoder` for elements (everything else). 
+
+Instances of these typeclasses are defined for simple types. Instances of `encoding.ElementEncoder` can be also derived for case classes or sealed traits with `derivation.semiauto.deriveElementEncoder` macro. It works much like `derivation.semiauto.deriveXmlEncoder`, but does not require element label. Instance of `encoding.XmlEncoder` can also be created from `encoding.ElementEncoder` by helper functions from `encoding.XmlEncoder` object.
+
+Decoding works the same way, just replace "encoding" to "decoding" in typeclass names.
+
+Scala classes below represent journey information, which can be encoded to (and decoded from) XML.
 ```scala
 import ru.tinkoff.phobos.decoding._
 import ru.tinkoff.phobos.encoding._
 import ru.tinkoff.phobos.syntax._
-import ru.tinkoff.phobos.derivation._
+import ru.tinkoff.phobos.derivation.semiauto._
 
 case class TravelPoint(country: String, city: String)
-implicit val travelPointElementEncoder: ElementEncoder[TravelPoint] = deriveElementEncoder
-implicit val travelPointElementDecoder: ElementDecoder[TravelPoint] = deriveElementDecoder
+object TravelPoint {
+  implicit val travelPointElementEncoder: ElementEncoder[TravelPoint] = deriveElementEncoder
+  implicit val travelPointElementDecoder: ElementDecoder[TravelPoint] = deriveElementDecoder
+}
 
 case class Price(@attr currency: String, @text value: Double)
-implicit val priceElementEncoder: ElementEncoder[Price] = deriveElementEncoder
-implicit val priceElementDecoder: ElementDecoder[Price] = deriveElementDecoder
+object Price {
+  implicit val priceElementEncoder: ElementEncoder[Price] = deriveElementEncoder
+  implicit val priceElementDecoder: ElementDecoder[Price] = deriveElementDecoder
+}
 
 case class Journey(price: Price, departure: TravelPoint, arrival: TravelPoint)
-implicit val journeyElementEncoder: ElementEncoder[Journey] = deriveElementEncoder
-implicit val journeyElementDecoder: ElementDecoder[Journey] = deriveElementDecoder
-implicit val journeyXmlEncoder: XmlEncoder[Journey] = XmlEncoder.fromElementEncoder("journey")
-implicit val journeyXmlDecoder: XmlDecoder[Journey] = XmlDecoder.fromElementDecoder("journey")
+object Journey {
+  implicit val journeyXmlEncoder: XmlEncoder[Journey] = deriveXmlEncoder("journey")
+  implicit val journeyXmlDecoder: XmlDecoder[Journey] = deriveXmlDecoder("journey")
+}
 ```
 
 `Journey` class can be encoded to XML documents like this one:
@@ -43,12 +58,12 @@ implicit val journeyXmlDecoder: XmlDecoder[Journey] = XmlDecoder.fromElementDeco
   <price currency="EUR">1000</price>
 </journey>
 ```
-Example of encoding and decoding:
+This code encodes journey class to XML and then decodes it back, checking, that initial and decoded values are equal.
 ```scala
-val journey = 
+val journey =
   Journey(
-    price = Price("EUR", 1000.0), 
-    departure = TravelPoint("France", "Marcelle"), 
+    price = Price("EUR", 1000.0),
+    departure = TravelPoint("France", "Marcelle"),
     arrival = TravelPoint("Germany", "Munich")
   )
 
@@ -58,22 +73,69 @@ println(xml)
 val decodedJourney = XmlDecoder[Journey].decode(xml)
 println(decodedJourney)
 
-assert(journey = decodedJourney)
+assert(Right(journey) == decodedJourney)
 ```
-## Namespaces
-XML namespace can be defined and used this way:
+## Listings
+Some documents may contain several elements with same label and structure, like this one:
+```xml
+<shoppingList>
+  <item count="2">"Sausage"</item>
+  <item count="4">"Egg"</item>
+  <item count="1">"Tomato"</item>
+</shoppingList>
+```
+It can be processed with following code:
 ```scala
-import ru.tinkoff.phobos.Namespace
-import ru.tinkoff.phobos.encoding._
-import ru.tinkoff.phobos.derivation._
+import ru.tinkoff.phobos.decoding._
+import ru.tinkoff.phobos.derivation.semiauto._
 import ru.tinkoff.phobos.syntax._
 
-case object foo
-implicit val fooNamespace: Namespace[foo.type] = Namespace.mkInstance("example.com")
+val xml = """
+  |<shoppingList>
+  |  <item count="2">"Sausage"</item>
+  |  <item count="4">"Egg"</item>
+  |  <item count="1">"Tomato"</item>
+  |</shoppingList>
+  |""".stripMargin
+
+case class Item(@attr count: Int, @text value: String)
+object Item {
+  implicit val itemElementDecoder: ElementDecoder[Item] = deriveElementDecoder
+}
+
+case class ShoppingList(item: List[Item])
+object ShoppingList {
+  implicit val shoppingListXmlDecoder: XmlDecoder[ShoppingList] = deriveXmlDecoder("shoppingList")
+}
+
+println(XmlDecoder[ShoppingList].decode(xml))
+// Right(ShoppingList(List(Item(2,"Sausage"), Item(4,"Egg"), Item(1,"Tomato"))))
+```
+Hence, it works very similar to regular elements.
+
+## Namespaces
+Namespaces are usually represented with case objects, which have `Namespace` typeclass instance:
+```scala
+import ru.tinkoff.phobos.Namespace
+
+case object foo {
+  implicit val fooNamespace: Namespace[foo.type] = Namespace.mkInstance("example.com")
+}
+```
+Namespace of case class parameter can be defined with `@xmlns` annotation:
+```scala
+import ru.tinkoff.phobos.syntax._
 
 case class Bar(@xmlns(foo) baz: Int)
-implicit val barElementEncoder: ElementEncoder[Bar] = deriveElementEncoder
-implicit val barXmlEncoder: XmlEncoder[Bar] = XmlEncoder.fromElementEncoderNs("bar", foo)
+```
+This design looks much like namespace prefixes in XML documents, however name of case object is ignored and name space prefix value will differ from it.
+
+Macros `derivation.semiauto.deriveXmlEncoder` and `derivation.semiauto.deriveXmlDecoder` have overloaded versions which allow to provide namespaces for elements along with labels:
+```scala
+import ru.tinkoff.phobos.encoding._
+import ru.tinkoff.phobos.derivation.semiauto._
+
+implicit val barXmlEncoder: XmlEncoder[Bar] = deriveXmlEncoder("bar", foo)
 
 println(XmlEncoder[Bar].encode(Bar(10)))
 // <?xml version='1.0' encoding='UTF-8'?>
@@ -104,3 +166,5 @@ All annotations are contained in `ru.tinkoff.phobos.annotations` package.
   @XmlCodecNs("foo", xpl)
   case class Foo()
   ```
+
+Decoders and encoders can be derived separately with *phobos-derevo* module.
