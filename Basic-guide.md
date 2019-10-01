@@ -1,5 +1,7 @@
 Phobos is a data-binding library that allows to transform case classes or sealed traits to XML documents and vice-verca.
 
+**Warning!** This guide mentions sealed traits, but support for sealed traits is not implemented yet.
+
 A case class represents an XML element. Case class parameters correspond to contents of the element. There are three types of parameters:
 * parameters with `@attr` annotation are attributes;
 * parameter with `@text` annotation is the text inside the element (only one is allowed per case class);
@@ -145,6 +147,14 @@ println(XmlEncoder[Bar].encode(Bar(10)))
 ```
 
 ## Reducing boilerplate with annotations
+To activate macro annotations add `-Ymacro-annotations` flag to scalac options (Scala 2.13):
+```
+scalacOptions ++= "-Ymacro-annotations"
+```
+For Scala 2.12 enable scala macro paradise:
+```
+libaryDependencies ++= compilerPlugin("org.scalamacros" % "paradise" % "X.X.X" cross CrossVersion.patch)
+```
 All annotations are contained in `ru.tinkoff.phobos.annotations` package.
 * `ElementCodec` derives `ElementEncoder` and `ElementDecoder` for case class:
   ```scala
