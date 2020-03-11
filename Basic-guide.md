@@ -1,7 +1,5 @@
 Phobos is a data-binding library that allows to transform case classes or sealed traits to XML documents and vice-verca.
 
-**Warning!** This guide mentions sealed traits, but support for sealed traits is not implemented yet.
-
 A case class represents an XML element. Case class parameters correspond to contents of the element. There are three types of parameters:
 * parameters with `@attr` annotation are attributes;
 * parameter with `@text` annotation is the text inside the element (only one is allowed per case class);
@@ -29,8 +27,10 @@ import ru.tinkoff.phobos.derivation.semiauto._
 
 case class TravelPoint(country: String, city: String)
 object TravelPoint {
-  implicit val travelPointElementEncoder: ElementEncoder[TravelPoint] = deriveElementEncoder
-  implicit val travelPointElementDecoder: ElementDecoder[TravelPoint] = deriveElementDecoder
+  implicit val travelPointElementEncoder: ElementEncoder[TravelPoint] = 
+    deriveElementEncoder
+  implicit val travelPointElementDecoder: ElementDecoder[TravelPoint] = 
+    deriveElementDecoder
 }
 
 case class Price(@attr currency: String, @text value: Double)
@@ -178,3 +178,148 @@ All annotations are contained in `ru.tinkoff.phobos.annotations` package.
   ```
 
 Decoders and encoders can be derived separately with *phobos-derevo* module.
+
+## Transforming case class parameter names
+Case class parameter names can be transformed with special configured codec:
+```scala
+import ru.tinkoff.phobos.annotations.XmlCodec
+import ru.tinkoff.phobos.configured.ElementCodecConfig
+import ru.tinkoff.phobos.configured.naming._
+import ru.tinkoff.phobos.decoding._
+import ru.tinkoff.phobos.encoding._
+import ru.tinkoff.phobos.syntax._
+
+val config = ElementCodecConfig.default
+               .withElementsRenamed(camelCase)
+               .withAttributesRenamed(snakeCase)
+
+// For element codecs @XmlCodec(config) or 
+// implicit val colorEncoder = deriveElementEncoderConfigured[Color](config)
+@XmlCodec("Color", config)
+case class Color(@attr htmlName: String, hexCode: String)
+
+val color = Color("tomato", "#FF6347")
+val encoded = XmlEncoder[Color].encode(color)
+println(encoded)
+// <?xml version='1.0' encoding='UTF-8'?>
+// <Color html_name="tomato">
+//   <HexCode>#FF6347</HexCode>
+// </Color>
+assert(XmlDecoder[Color].decode(encoded) == Right(color))
+```
+
+Parameters also can be specifically renamed with `@renamed` annotation:
+```scala
+import ru.tinkoff.phobos.annotations.XmlCodec
+import ru.tinkoff.phobos.configured.ElementCodecConfig
+import ru.tinkoff.phobos.configured.naming._
+import ru.tinkoff.phobos.decoding._
+import ru.tinkoff.phobos.encoding._
+import ru.tinkoff.phobos.syntax._
+
+val config = ElementCodecConfig.default
+  .withElementsRenamed(camelCase)
+  .withAttributesRenamed(snakeCase)
+
+@XmlCodec("Address", config)
+case class Address(
+  @attr @renamed("postCode") code: String, // will be renamed to "postCode", but not "PostCode"
+  city: String,                            // will be transformed to "City"
+  @renamed("state") region: String         // will be renamed to "state", but not "State"
+)
+
+val address = Address("124365", "New York", "NY")
+val encoded = XmlEncoder[Address].encode(address)
+println(encoded)
+// <?xml version='1.0' encoding='UTF-8'?>
+// <Address postCode="124365">
+//   <City>New York</City>
+//   <state>NY</state>
+// </Address>
+assert(XmlDecoder[Address].decode(encoded) == Right(address))
+```
+
+## Processing sealed traits
+Sealed trait support was implemented in 0.5.0. Sealed trait instances are differentiated with special discriminator-attribute. By default it is `http://www.w3.org/2001/XMLSchema-instance:type` as in XSD. There are some examples below.
+```scala
+import ru.tinkoff.phobos.annotations.XmlCodec
+import ru.tinkoff.phobos.annotations.ElementCodec
+import ru.tinkoff.phobos.decoding._
+import ru.tinkoff.phobos.encoding._
+
+@XmlCodec("mammal")
+sealed trait Mammal
+
+@ElementCodec
+case class Lion(name: String, isLeader: Boolean) extends Mammal
+@ElementCodec
+case class Wolf(name: String, age: Int) extends Mammal
+
+val lion = Lion("Mickey", true)
+val encodedLion = XmlEncoder[Mammal].encode(lion)
+println(encodedLion)
+// <?xml version='1.0' encoding='UTF-8'?>
+// <mammal xmlns:ans1="http://www.w3.org/2001/XMLSchema-instance" ans1:type="Lion">
+//   <name>Mickey</name>
+//   <isLeader>true</isLeader>
+// </mammal>
+
+val wolf = Wolf("Bill", 33)
+val encodedWolf = XmlEncoder[Mammal].encode(wolf)
+println(encodedWolf)
+// <?xml version='1.0' encoding='UTF-8'?>
+// <mammal xmlns:ans1="http://www.w3.org/2001/XMLSchema-instance" ans1:type="Wolf">
+//   <name>Bill</name>
+//   <age>33</age>
+// </mammal>
+
+assert(XmlDecoder[Mammal].decode(encodedLion) == Right(lion))
+assert(XmlDecoder[Mammal].decode(encodedWolf) == Right(wolf))
+```
+Discriminator-attribute can be renamed with configured codec. Discriminator values can be transformed with configured codec or overwritten with `@discriminator` annotation.
+```scala
+import ru.tinkoff.phobos.annotations.XmlCodec
+import ru.tinkoff.phobos.annotations.ElementCodec
+import ru.tinkoff.phobos.decoding._
+import ru.tinkoff.phobos.encoding._
+import ru.tinkoff.phobos.configured.ElementCodecConfig
+import ru.tinkoff.phobos.configured.naming._
+import ru.tinkoff.phobos.syntax.discriminator
+
+val config = ElementCodecConfig.default
+  .withConstructorsRenamed(snakeCase)
+  .withDiscriminator("species", None)
+
+// For element codecs @XmlCodec(config) or
+// implicit val fishEncoder = deriveElementEncoderConfigured[Fish](config)
+@XmlCodec("fish", config)
+sealed trait Fish
+
+@ElementCodec
+@discriminator("ClownFish") // will not be transformed to "clown_fish"
+case class ClownFish(name: String, finNumber: Int) extends Fish
+
+@ElementCodec
+case class WhiteShark(name: String, teethNumber: Long) extends Fish
+
+val clownFish  = ClownFish("Nemo", 1)
+val encodedClownFish = XmlEncoder[Fish].encode(clownFish)
+println(encodedClownFish)
+// <?xml version='1.0' encoding='UTF-8'?>
+// <fish species="ClownFish">
+//   <name>Nemo</name>
+//   <finNumber>1</finNumber>
+// </fish>
+
+val whiteShark = WhiteShark("John", 200)
+val encodedWhiteShark = XmlEncoder[Fish].encode(whiteShark)
+println(encodedWhiteShark)
+// <?xml version='1.0' encoding='UTF-8'?>
+// <fish species="white_shark">
+//   <name>John</name>
+//   <teethNumber>200</teethNumber>
+// </fish>
+
+assert(XmlDecoder[Fish].decode(encodedClownFish) == Right(clownFish))
+assert(XmlDecoder[Fish].decode(encodedWhiteShark) == Right(whiteShark))
+```
