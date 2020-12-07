@@ -149,7 +149,7 @@ println(XmlEncoder[Bar].encode(Bar(10)))
 ## Reducing boilerplate with annotations
 To activate macro annotations add `-Ymacro-annotations` flag to scalac options (Scala 2.13):
 ```
-scalacOptions ++= "-Ymacro-annotations"
+scalacOptions += "-Ymacro-annotations"
 ```
 For Scala 2.12 enable scala macro paradise:
 ```
